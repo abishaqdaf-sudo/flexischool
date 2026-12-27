@@ -94,6 +94,28 @@ export async function signInWithGoogle(): Promise<User> {
       provider: "google"
     }));
 
+    // Auto-register in user_approvals if not exists yet
+    try {
+      const emailLower = (user.email || "").toLowerCase();
+      const isAdminEmail = emailLower === "abishaqdaf@gmail.com" || emailLower === "shaqief@gmail.com";
+      const docRef = doc(firestore, "user_approvals", user.uid);
+      const snap = await getDoc(docRef);
+      if (!snap.exists()) {
+        await setDoc(docRef, {
+          id: user.uid,
+          email: emailLower,
+          name: user.displayName || user.email || "Pengguna Google",
+          photoURL: user.photoURL || "",
+          role: isAdminEmail ? "Admin Utama" : "Guru",
+          reason: "Masuk via Google Sign-In",
+          status: isAdminEmail ? "AKTIF" : "MENUNGGU",
+          requestedAt: Date.now()
+        }, { merge: true });
+      }
+    } catch (e) {
+      console.warn("Could not auto-create user approval record on sign-in:", e);
+    }
+
     // Trigger storage event for cross-component sync
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("storage"));
