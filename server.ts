@@ -195,6 +195,89 @@ async function startServer() {
     return res.status(401).json({ status: "error", valid: false });
   });
 
+  // API Admin Accounts (Penerimaan Akun Guru)
+  app.get("/api/admin/accounts", async (_req, res) => {
+    try {
+      const projectId = process.env.VITE_FIREBASE_PROJECT_ID || firebaseConfigData.projectId;
+      const dbId = process.env.VITE_FIREBASE_DATABASE_ID || firebaseConfigData.firestoreDatabaseId || "(default)";
+      const apiKey = process.env.VITE_FIREBASE_API_KEY || firebaseConfigData.apiKey;
+      const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/user_approvals?key=${apiKey}`;
+
+      const response = await fetch(firestoreUrl);
+      if (!response.ok) {
+        return res.json({ accounts: [], total: 0 });
+      }
+
+      const data = await response.json();
+      const documents = data.documents || [];
+      const accounts = documents.map((doc: any) => {
+        const nameParts = doc.name.split("/");
+        const uid = nameParts[nameParts.length - 1];
+        const fields = doc.fields || {};
+        const email = fields.email?.stringValue || "";
+        const name = fields.name?.stringValue || "";
+        const photoURL = fields.photoURL?.stringValue || "";
+        const role = fields.role?.stringValue || "Guru";
+        const status = fields.status?.stringValue || "MENUNGGU";
+        const requestedAt = fields.requestedAt?.integerValue ? Number(fields.requestedAt.integerValue) : null;
+        const isAdmin = email.toLowerCase() === "abishaqdaf@gmail.com" || email.toLowerCase() === "shaqief@gmail.com";
+
+        return {
+          uid,
+          email,
+          name,
+          photoURL,
+          createdAt: requestedAt,
+          lastLoginAt: requestedAt,
+          status: isAdmin ? "AKTIF" : status,
+          role: isAdmin ? "Admin Utama" : role,
+          isAdmin
+        };
+      });
+
+      accounts.sort((a: any, b: any) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+      return res.json({ accounts, total: accounts.length });
+    } catch (error: any) {
+      console.error("Error fetching admin accounts:", error);
+      return res.status(500).json({ error: error.message || "Gagal memuat daftar akun." });
+    }
+  });
+
+  app.patch("/api/admin/accounts", async (req, res) => {
+    try {
+      const { uid, status } = req.body || {};
+      if (!uid || !["AKTIF", "NON AKTIF"].includes(status)) {
+        return res.status(400).json({ error: "UID atau status tidak valid." });
+      }
+
+      const projectId = process.env.VITE_FIREBASE_PROJECT_ID || firebaseConfigData.projectId;
+      const dbId = process.env.VITE_FIREBASE_DATABASE_ID || firebaseConfigData.firestoreDatabaseId || "(default)";
+      const apiKey = process.env.VITE_FIREBASE_API_KEY || firebaseConfigData.apiKey;
+      const patchUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/user_approvals/${uid}?key=${apiKey}&updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt`;
+
+      const patchResponse = await fetch(patchUrl, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fields: {
+            status: { stringValue: status },
+            updatedAt: { integerValue: String(Date.now()) }
+          }
+        })
+      });
+
+      if (!patchResponse.ok) {
+        const errText = await patchResponse.text();
+        throw new Error(`Gagal memperbarui status akun: ${errText}`);
+      }
+
+      return res.json({ success: true, uid, status });
+    } catch (error: any) {
+      console.error("Error updating account status:", error);
+      return res.status(500).json({ error: error.message || "Gagal mengubah status akun." });
+    }
+  });
+
   // API 1: Generate AI Modul Ajar
   app.post("/api/ai/generate-modul", async (req, res) => {
     try {
