@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email != null
+        && (request.auth.token.email.lower() == 'abishaqdaf@gmail.com' || request.auth.token.email.lower() == 'shaqief@gmail.com');
+    }
+    function isApproved() {
+      return signedIn() && exists(/databases/$(database)/documents/user_approvals/$(request.auth.uid))
+        && get(/databases/$(database)/documents/user_approvals/$(request.auth.uid)).data.status == 'AKTIF';
+    }
+
+    match /users/{userId}/{document=**} {
+      allow read, write: if isAdmin() || (signedIn() && request.auth.uid == userId && isApproved());
+    }
+
+    match /user_approvals/{emailId} {
+      allow get: if signedIn();
+      allow list: if signedIn();
+      allow create: if signedIn() && emailId == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.status == 'MENUNGGU'
+        && request.resource.data.keys().hasOnly(['id','email','name','photoURL','role','reason','status','requestedAt']);
+      allow update: if isAdmin() || (signedIn() && emailId == request.auth.uid
+        && resource.data.status != 'AKTIF'
+        && request.resource.data.status == 'MENUNGGU'
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.keys().hasOnly(['id','email','name','photoURL','role','reason','status','requestedAt']));
+      allow delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
